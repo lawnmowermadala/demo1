@@ -35,3 +35,15 @@ export function toPhotoRef(input: string): string | null {
   if (/^(https?:)?\/\//i.test(v)) return v;
   return PREFIX + v.replace(/^\/+/, "");
 }
+
+const PHOTO_EXTENSIONS: Record<string, string> = {
+  "image/jpeg": "jpg",
+  "image/png": "png",
+  "image/webp": "webp",
+  "image/gif": "gif",
+  "image/avif": "avif",
+};
+
+/** File ending for a photo type the shop accepts (JPG, PNG, WebP, GIF, AVIF), or null for anything else. */
+export const photoExtension = (contentType: string) =>
+  PHOTO_EXTENSIONS[contentType.split(";")[0]!.trim().toLowerCase()] ?? null;

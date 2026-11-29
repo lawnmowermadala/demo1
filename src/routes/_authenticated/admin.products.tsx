@@ -16,6 +16,7 @@ import { cn } from "@/lib/utils";
 import { adminDepartmentsQuery, adminProductsQuery } from "@/lib/admin-data";
 import { PHOTO_BUCKET, useProductImages, useSignedLinks } from "@/lib/product-images";
 import { isR2Ref, toPhotoRef } from "@/lib/photo-host";
+import { uploadPhotoToR2 } from "@/lib/photo-upload";
 
 export const Route = createFileRoute("/_authenticated/admin/products")({
   loader: ({ context }) =>
@@ -43,7 +44,6 @@ type Draft = {
 };
 
 const MAX_PHOTO = 10 * 1024 * 1024;
-const ext = (f: File, fallback: string) => f.name.split(".").pop()?.toLowerCase() || fallback;
 
 const empty: Draft = {
   name: "", department: "women", fabric: "Ankara", origin: "South Africa", price: "", tag: "",
@@ -101,18 +101,14 @@ function ProductsAdmin() {
       if (!d.name.trim()) throw new Error("Please add a product name");
       if (!Number.isFinite(price) || price < 0) throw new Error("Please add a valid price");
       let image_path = d.image_path;
-      const upload = async (bucket: string, f: File, fallback: string) => {
-        const path = `${crypto.randomUUID()}.${ext(f, fallback)}`;
-        const up = await supabase.storage.from(bucket).upload(path, f, { contentType: f.type });
-        if (up.error) throw up.error;
-        return path;
-      };
       const stale = [...removed];
       let image_url = d.image_url;
       const r2Ref = toPhotoRef(r2Main);
       if (file) {
+        // New photos are saved to Cloudflare R2; any earlier uploaded main photo in Supabase is cleaned up after saving.
         if (d.image_path) stale.push({ bucket: PHOTO_BUCKET, path: d.image_path });
-        image_path = await upload(PHOTO_BUCKET, file, "jpg");
+        image_path = null;
+        image_url = await uploadPhotoToR2(file);
       } else if (r2Ref) {
         // A photo already in the R2 bucket replaces any earlier uploaded main photo.
         if (d.image_path) stale.push({ bucket: PHOTO_BUCKET, path: d.image_path });
@@ -122,7 +118,7 @@ function ProductsAdmin() {
         image_url = null; // the R2 photo box was cleared
       }
       const gallery = [...d.gallery];
-      for (const x of extraFiles) gallery.push(await upload(PHOTO_BUCKET, x.file, "jpg"));
+      for (const x of extraFiles) gallery.push(await uploadPhotoToR2(x.file));
       const sizes = SIZE_SCALE.filter((s) => d.sizes.includes(s));
       const row = {
         name: d.name.trim(), department: d.department, fabric: d.fabric.trim(), origin: d.origin.trim(), price,
@@ -234,7 +230,7 @@ function ProductsAdmin() {
                 </div>
                 <div className="text-sm">
                   <p className="font-semibold">{preview ? "Change photo" : "Upload photo"}</p>
-                  <p className="text-muted-foreground">JPG or PNG, up to 10 MB</p>
+                  <p className="text-muted-foreground">JPG, PNG or WebP, up to 10 MB. Saved to Cloudflare R2.</p>
                 </div>
                 <input
                   type="file" accept="image/*" className="sr-only" aria-label="Product photo"
