@@ -4,6 +4,7 @@ import { z } from "zod";
 
 import type { Database } from "@/integrations/supabase/types";
 import { isStoredFile, type Department, type Product } from "@/lib/catalog";
+import { resolvePhotoRef } from "@/lib/photo-host";
 
 // Works on Lovable, Vercel and Netlify: server env vars first, then the public values baked in at build time.
 function publicClient() {
@@ -68,7 +69,7 @@ export const getStorefront = createServerFn({ method: "GET" }).handler(async () 
     signLinks(sb, "product-photos", photoPaths),
     signLinks(sb, "product-videos", videoPath && isStoredFile(videoPath) ? [videoPath] : []),
   ]);
-  const photo = (v: string) => (isStoredFile(v) ? photos.get(v) : v);
+  const photo = (v: string) => (isStoredFile(v) ? photos.get(v) : resolvePhotoRef(v));
   return {
     ...catalog,
     testimonials: reviews.data ?? [],
@@ -77,7 +78,7 @@ export const getStorefront = createServerFn({ method: "GET" }).handler(async () 
     // Shoppers get the viewing link instead of the storage path.
     products: catalog.products.map((p) => ({
       ...p,
-      image_url: p.image_path ? (photos.get(p.image_path) ?? null) : p.image_url,
+      image_url: p.image_path ? (photos.get(p.image_path) ?? null) : p.image_url ? resolvePhotoRef(p.image_url) : null,
       image_path: null,
       gallery: (p.gallery ?? []).map(photo).filter((x): x is string => !!x),
     })),

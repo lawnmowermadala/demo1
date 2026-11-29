@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 
 import { supabase } from "@/integrations/supabase/client";
 import { isStoredFile, type Product } from "@/lib/catalog";
+import { resolvePhotoRef } from "@/lib/photo-host";
 
 export const PHOTO_BUCKET = "product-photos";
 export const VIDEO_BUCKET = "product-videos";
@@ -19,13 +20,13 @@ export function useSignedLinks(bucket: string, values: (string | null | undefine
       return Object.fromEntries((data ?? []).map((d) => [d.path, d.signedUrl])) as Record<string, string>;
     },
   });
-  return (v: string | null | undefined) => (!v ? undefined : isStoredFile(v) ? signed.data?.[v] : v);
+  return (v: string | null | undefined) => (!v ? undefined : isStoredFile(v) ? signed.data?.[v] : resolvePhotoRef(v));
 }
 
 /** Returns product id -> displayable main photo URL. Uploaded photos get a temporary viewing link. */
 export function useProductImages(products: Pick<Product, "id" | "image_url" | "image_path">[]) {
   const link = useSignedLinks(PHOTO_BUCKET, products.map((p) => p.image_path));
   const map: Record<string, string | undefined> = {};
-  for (const p of products) map[p.id] = p.image_path ? link(p.image_path) : (p.image_url ?? undefined);
+  for (const p of products) map[p.id] = p.image_path ? link(p.image_path) : p.image_url ? resolvePhotoRef(p.image_url) : undefined;
   return map;
 }

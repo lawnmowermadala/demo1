@@ -48,8 +48,8 @@ export const SIZE_GUIDE: Record<(typeof SIZE_SCALE)[number], { bust: number; wai
 
 export const inchesToCm = (inches: number) => Math.round(inches * 2.54);
 
-/** True when a photo/video value is an uploaded file (store path) rather than a web link. */
-export const isStoredFile = (v: string) => !/^(https?:)?\//.test(v);
+/** True when a photo/video value is an uploaded file (store path) rather than a web link or an R2 bucket reference (`r2:...`). */
+export const isStoredFile = (v: string) => !/^(https?:)?\//.test(v) && !v.startsWith("r2:");
 
 /** A product needs a size choice when it lists any sizes. */
 export const needsSize = (p: Pick<Product, "sizes">) => (p.sizes?.length ?? 0) > 0;
