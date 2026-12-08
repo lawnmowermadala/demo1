@@ -1,10 +1,12 @@
 import { createServerFn } from "@tanstack/react-start";
+import { getRequest } from "@tanstack/react-start/server";
 import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
 
 import type { Database } from "@/integrations/supabase/types";
 import { isStoredFile, type Department, type Product } from "@/lib/catalog";
 import { resolvePhotoRef } from "@/lib/photo-host";
+import { createYocoCheckout, toCents, YOCO_MIN_CENTS, yocoSecretFromEnv } from "@/lib/yoco";
 
 // Works on Lovable, Vercel and Netlify: server env vars first, then the public values baked in at build time.
 function publicClient() {
@@ -115,5 +117,25 @@ export const placeOrder = createServerFn({ method: "POST" })
       throw new Error(error.code === "P0001" ? error.message : "We couldn't save your order. Please try again.");
     }
     const r = res as { orderNumber: number; total: number };
-    return { orderNumber: r.orderNumber, total: Number(r.total) };
+    const order = { orderNumber: r.orderNumber, total: Number(r.total) };
+
+    // Online payment switches on when YOCO_SECRET_KEY is set. Until then orders are saved to pay later, as before.
+    const secret = yocoSecretFromEnv(process.env);
+    const amountCents = toCents(order.total);
+    if (!secret || amountCents < YOCO_MIN_CENTS) return { ...order, redirectUrl: null, paymentFailed: false };
+
+    try {
+      const site = (process.env["SITE_URL"]?.trim() || new URL(getRequest().url).origin).replace(/\/+$/, "");
+      const checkout = await createYocoCheckout(secret, {
+        amountCents,
+        orderNumber: order.orderNumber,
+        successUrl: `${site}/?payment=success&order=${order.orderNumber}`,
+        cancelUrl: `${site}/?payment=cancelled&order=${order.orderNumber}`,
+        failureUrl: `${site}/?payment=failed&order=${order.orderNumber}`,
+      });
+      return { ...order, redirectUrl: checkout.redirectUrl, paymentFailed: false };
+    } catch {
+      // The order is saved. Don't make the shopper order again; tell them we'll send a payment link.
+      return { ...order, redirectUrl: null, paymentFailed: true };
+    }
   });

@@ -8,6 +8,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { supabase } from "@/integrations/supabase/client";
 import { formatRand, ORDER_STATUSES, statusLabel } from "@/lib/catalog";
 import { adminOrdersQuery } from "@/lib/admin-data";
+import { messageCustomerAboutOrder } from "@/lib/order-status.functions";
 
 export const Route = createFileRoute("/_authenticated/admin/orders")({
   loader: ({ context }) => context.queryClient.ensureQueryData(adminOrdersQuery),
@@ -24,9 +25,22 @@ function OrdersAdmin() {
     mutationFn: async ({ id, status }: { id: string; status: string }) => {
       const { error } = await supabase.from("orders").update({ status }).eq("id", id);
       if (error) throw error;
+      // The status is saved. Telling the customer on WhatsApp is a bonus and must never undo or fail the change.
+      try {
+        const { data } = await supabase.auth.getSession();
+        const accessToken = data.session?.access_token;
+        if (accessToken) return await messageCustomerAboutOrder({ data: { accessToken, orderId: id } });
+      } catch {
+        return { sent: false, reason: "couldn't send" };
+      }
+      return { sent: false, reason: "not signed in" };
     },
-    onSuccess: (_d, v) => {
+    onSuccess: (msg, v) => {
       toast.success(`Order marked ${statusLabel(v.status).toLowerCase()}`);
+      if (msg?.sent) toast.success("Customer messaged on WhatsApp");
+      else if (msg?.reason && !["not configured", "no message for this status"].includes(msg.reason)) {
+        toast.warning(`Status saved, but the WhatsApp message wasn't sent (${msg.reason}).`);
+      }
       qc.invalidateQueries({ queryKey: ["admin", "orders"] });
     },
     onError: (e) => toast.error(e.message),

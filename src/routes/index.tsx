@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { queryOptions, useSuspenseQuery } from "@tanstack/react-query";
-import { useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Search, ShoppingBag, Minus, Plus, Sparkles, ShieldCheck, Truck, CheckCircle2, MapPin, Phone, MessageCircle, Menu as MenuIcon } from "lucide-react";
 import { toast } from "sonner";
 
@@ -80,7 +80,20 @@ function Shop() {
   /** "Our Story" is not on the main page: it opens only from the menu. */
   const [showStory, setShowStory] = useState(false);
   const [step, setStep] = useState<"bag" | "details" | "done">("bag");
-  const [placed, setPlaced] = useState<{ orderNumber: number; total: number } | null>(null);
+  const [placed, setPlaced] = useState<{ orderNumber: number; total: number; redirectUrl?: string | null; paymentFailed?: boolean } | null>(null);
+
+  // Shoppers land back here after paying on Yoco's page (?payment=success|cancelled|failed&order=123).
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    const result = q.get("payment");
+    if (!result) return;
+    const n = q.get("order");
+    const ref = n && /^\d{1,9}$/.test(n) ? ` #${n}` : "";
+    if (result === "success") toast.success(`Thank you! We're confirming your payment for order${ref}. You'll get a WhatsApp message shortly.`);
+    else if (result === "cancelled") toast(`Payment cancelled. Your order${ref} is saved. WhatsApp us and we'll send a new payment link.`);
+    else if (result === "failed") toast.error(`Your payment didn't go through. Your order${ref} is saved. WhatsApp us and we'll help.`);
+    window.history.replaceState(null, "", window.location.pathname);
+  }, []);
   const [busy, setBusy] = useState(false);
   const [news, setNews] = useState(false);
   const [viewing, setViewing] = useState<Product | null>(null);
@@ -164,6 +177,8 @@ function Shop() {
         }
         setNews(false);
       }
+      // Online payment is on: take the shopper to Yoco's secure page (after the sign-up above, so it isn't lost).
+      if (res.redirectUrl) window.location.assign(res.redirectUrl);
     } catch (err) {
       const msg = err instanceof Error ? err.message : "";
       toast.error(msg.startsWith("[") ? "Please check your details and try again." : msg || "Something went wrong");
@@ -419,7 +434,13 @@ function Shop() {
               <CheckCircle2 className="size-12 text-gold" />
               <p className="mt-4 font-display text-3xl font-bold">Thank you!</p>
               <p className="mt-2 text-muted-foreground">Order #{placed.orderNumber} · {formatRand(placed.total)}</p>
-              <p className="mt-4 max-w-xs text-sm text-muted-foreground">We'll contact you to confirm your order and arrange payment and delivery.</p>
+              <p className="mt-4 max-w-xs text-sm text-muted-foreground">
+                {placed.redirectUrl
+                  ? "Taking you to our secure payment page…"
+                  : placed.paymentFailed
+                    ? "Your order is saved, but we couldn't open the payment page. We'll send you a payment link on WhatsApp."
+                    : "We'll contact you to confirm your order and arrange payment and delivery."}
+              </p>
               <a href={whatsappLink(SHOP_CONTACT.phone, `Hi, I just placed order #${placed.orderNumber}`)} target="_blank" rel="noreferrer" className="mt-3 text-sm font-semibold text-gold underline-offset-4 hover:underline">
                 Questions? WhatsApp us on {SHOP_CONTACT.phone}
               </a>
